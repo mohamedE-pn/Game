@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<title>Sprix Browser</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#111827;color:#e5e7eb;font-family:system-ui,sans-serif}
+body{display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+#bar{display:flex;gap:6px;padding:8px;direction:ltr;align-items:center;background:#1f2937}
+#bar button{background:#374151;color:#fff;border:0;border-radius:10px;min-width:38px;height:38px;font-size:16px}
+#url{flex:1;min-width:0;height:38px;border:0;border-radius:19px;padding:0 14px;background:#111827;color:#fff;font-size:14px}
+#prog{height:2px;background:#60a5fa;width:0;transition:width .3s}
+#view{flex:1;border:0;width:100%;background:#fff}
+#ai{position:fixed;inset:auto 0 0 0;height:70%;background:#1f2937;border-radius:18px 18px 0 0;display:none;flex-direction:column;box-shadow:0 -6px 24px #0008;padding-bottom:env(safe-area-inset-bottom)}
+#ai.open{display:flex}
+#ai header{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #374151}
+#ai header label{font-size:13px;color:#9ca3af}
+#msgs{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.m{max-width:88%;padding:9px 12px;border-radius:14px;white-space:pre-wrap;line-height:1.5;font-size:15px}
+.u{align-self:flex-start;background:#2563eb}
+.a{align-self:flex-end;background:#374151}
+#in{display:flex;gap:8px;padding:10px}
+#in textarea{flex:1;resize:none;height:44px;border:0;border-radius:12px;background:#111827;color:#fff;padding:10px;font-size:15px}
+#in button{border:0;border-radius:12px;background:#7c3aed;color:#fff;padding:0 16px}
+#fab{position:fixed;left:14px;bottom:calc(18px + env(safe-area-inset-bottom));width:54px;height:54px;border-radius:50%;border:0;background:linear-gradient(135deg,#60a5fa,#a78bfa);color:#fff;font-size:24px;box-shadow:0 4px 14px #0007}
+</style>
+</head>
+<body>
+<div id="bar">
+  <button id="back">◀</button><button id="fwd">▶</button><button id="reload">⟳</button>
+  <input id="url" type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ابحث أو اكتب رابط">
+  <button id="home">⌂</button><button id="set">⚙</button>
+</div>
+<div id="prog"></div>
+<iframe id="view" allow="clipboard-write; fullscreen"></iframe>
+<button id="fab">✦</button>
+
+<section id="ai">
+  <header><strong>Gemini</strong><label><input type="checkbox" id="withPage" checked> اقرأ الصفحة الحالية</label><button id="close" style="background:none;border:0;color:#fff;font-size:20px">✕</button></header>
+  <div id="msgs"></div>
+  <div id="in"><textarea id="q" placeholder="اسأل Gemini..."></textarea><button id="send">إرسال</button></div>
+</section>
+
+<script>
+const HOME = 'https://sprix-portal.com';
+let API = localStorage.getItem('api') || '';
+let KEY = localStorage.getItem('key') || '';
+const $ = id => document.getElementById(id);
+const view = $('view'), urlIn = $('url');
+let hist = [], idx = -1, current = HOME;
+
+function settings(force){
+  if (API && !force) return;
+  const a = prompt('رابط سيرفر Railway (مثال: https://xxxx.up.railway.app)', API);
+  if (a) API = a.trim().replace(/\/$/, '');
+  const k = prompt('مفتاح الدخول ACCESS_KEY (سيبه فاضي لو مش مفعّل)', KEY);
+  if (k !== null) KEY = k.trim();
+  localStorage.setItem('api', API); localStorage.setItem('key', KEY);
+}
+function normalize(t){
+  t = t.trim();
+  if (!t) return HOME;
+  if (/^https?:\/\//i.test(t)) return t;
+  if (/^[\w-]+(\.[\w-]+)+(\/.*)?$/.test(t)) return 'https://' + t;
+  return 'https://www.google.com/search?q=' + encodeURIComponent(t);
+}
+function load(url, push = true){
+  settings();
+  if (!API) return;
+  url = normalize(url);
+  if (push){ hist = hist.slice(0, idx + 1); hist.push(url); idx = hist.length - 1; }
+  current = url; urlIn.value = url;
+  $('prog').style.width = '30%';
+  view.src = API + '/proxy?url=' + encodeURIComponent(url) + (KEY ? '&k=' + encodeURIComponent(KEY) : '');
+}
+view.addEventListener('load', () => { $('prog').style.width = '100%'; setTimeout(() => $('prog').style.width = '0', 300); });
+window.addEventListener('message', e => {
+  if (!e.data || e.data.type !== 'nav') return;
+  const u = e.data.url;
+  if (u === hist[idx]) return;
+  hist = hist.slice(0, idx + 1); hist.push(u); idx = hist.length - 1;
+  current = u; urlIn.value = u;
+});
+$('back').onclick = () => { if (idx > 0){ idx--; load(hist[idx], false); } };
+$('fwd').onclick = () => { if (idx < hist.length - 1){ idx++; load(hist[idx], false); } };
+$('reload').onclick = () => load(current, false);
+$('home').onclick = () => load(HOME);
+$('set').onclick = () => settings(true);
+urlIn.addEventListener('keydown', e => { if (e.key === 'Enter'){ load(urlIn.value); urlIn.blur(); } });
+urlIn.addEventListener('focus', () => urlIn.select());
+
+const chat = [];
+$('fab').onclick = () => $('ai').classList.add('open');
+$('close').onclick = () => $('ai').classList.remove('open');
+function bubble(text, cls){ const d = document.createElement('div'); d.className = 'm ' + cls; d.textContent = text; $('msgs').append(d); $('msgs').scrollTop = 1e9; return d; }
+async function send(){
+  const text = $('q').value.trim(); if (!text) return;
+  settings(); $('q').value = '';
+  bubble(text, 'u'); chat.push({ role: 'user', text });
+  const wait = bubble('...', 'a');
+  try {
+    const r = await fetch(API + '/api/gemini', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-key': KEY },
+      body: JSON.stringify({ messages: chat, pageUrl: $('withPage').checked ? current : undefined })
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    wait.textContent = j.text; chat.push({ role: 'model', text: j.text });
+  } catch (e) { wait.textContent = 'خطأ: ' + e.message; chat.pop(); }
+}
+$('send').onclick = send;
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); send(); } });
+
+load(HOME);
+</script>
+</body>
+</html>
